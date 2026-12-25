@@ -45,15 +45,21 @@ The analysis listens *after* the effects. Slow the tape and the worlds slow down
 ## How it works
 
 ```
- buffer~ A ─┐                                                     ┌─► dac~
-            ├─► gen~ deck ──► gen~ effects ───────────────────────┤
- buffer~ B ─┘   two decks,    filters, sample-and-hold,           └─► gen~ ears ──► buffer~ qz_tap
-                tape inertia,  8-line reverb, jump sound               64 bands, beat pulses     │
-                beat loop                                                                        │ once per frame
-                                                                                                 ▼
-      jit.pwindow ◄── final picture ◄── bloom ◄── world shader ◄── sound history ◄──────── v8 quasar.js
-                      lens, orbit,      6 levels   (one of three)   72 × 512 texture        playlist, mouse, keys,
-                      interface                                     (8.5 s of spectrum)     interface drawing
+ buffer~ A ─┐
+            ├─► gen~ deck ────► gen~ effects ──┬─► dac~
+ buffer~ B ─┘   tape inertia,   filters,       │
+                seek, loops     8-line reverb  └─► gen~ ears
+                                                   64 bands + beat pulses
+                                                         │ buffer~ qz_tap
+                                                         ▼ once per frame
+ jit.pwindow                                       v8 quasar.js
+      ▲                                            playlist, mouse, keys,
+      │                                            interface drawing
+      │                                                  │
+      │                                                  ▼
+ final picture ◄── bloom ◄── world shader ◄─────── sound history
+ lens, orbit,                (one of three)        72 × 512 texture,
+ interface                                         8.5 s of spectrum
 ```
 
 | File | Role |
