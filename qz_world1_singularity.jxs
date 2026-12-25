@@ -1,0 +1,200 @@
+<jittershader name="qz_world1_singularity">
+	<description>QUASAR world 1: a ray-traced black hole whose disc is the spectrogram of the music</description>
+	<param name="tex0" type="int" default="0" />
+	<param name="uHead" type="float" default="0.0" />
+	<param name="uTime" type="float" default="0.0" />
+	<param name="uReal" type="float" default="0.0" />
+	<param name="uLevel" type="float" default="0.0" />
+	<param name="uBass" type="float" default="0.0" />
+	<param name="uKick" type="float" default="0.0" />
+	<param name="uSnare" type="float" default="0.0" />
+	<param name="uHat" type="float" default="0.0" />
+	<param name="uGravity" type="float" default="0.0" />
+	<param name="uVacuum" type="float" default="0.0" />
+	<param name="uJump" type="float" default="0.0" />
+	<param name="uYaw" type="float" default="0.0" />
+	<param name="uPitch" type="float" default="0.0" />
+	<param name="uAspect" type="float" default="1.7778" />
+	<param name="uColA" type="vec3" default="1.0 0.62 0.25" />
+	<param name="uColB" type="vec3" default="0.95 0.22 0.06" />
+	<param name="uColC" type="vec3" default="1.0 0.93 0.82" />
+	<param name="modelViewProjectionMatrix" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="position" type="vec3" state="POSITION" />
+	<param name="texcoord" type="vec2" state="TEXCOORD" />
+	<language name="glsl" version="1.5">
+		<bind param="tex0" program="fp" />
+		<bind param="uHead" program="fp" />
+		<bind param="uTime" program="fp" />
+		<bind param="uReal" program="fp" />
+		<bind param="uLevel" program="fp" />
+		<bind param="uBass" program="fp" />
+		<bind param="uKick" program="fp" />
+		<bind param="uSnare" program="fp" />
+		<bind param="uHat" program="fp" />
+		<bind param="uGravity" program="fp" />
+		<bind param="uVacuum" program="fp" />
+		<bind param="uJump" program="fp" />
+		<bind param="uYaw" program="fp" />
+		<bind param="uPitch" program="fp" />
+		<bind param="uAspect" program="fp" />
+		<bind param="uColA" program="fp" />
+		<bind param="uColB" program="fp" />
+		<bind param="uColC" program="fp" />
+		<bind param="modelViewProjectionMatrix" program="vp" />
+		<bind param="position" program="vp" />
+		<bind param="texcoord" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 position;
+in vec2 texcoord;
+out jit_PerVertex { vec2 uv; } jit_out;
+uniform mat4 modelViewProjectionMatrix;
+void main(void) {
+	gl_Position = modelViewProjectionMatrix * vec4(position, 1.0);
+	jit_out.uv = texcoord;
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { vec2 uv; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;
+uniform float uHead;
+uniform float uTime;
+uniform float uReal;
+uniform float uLevel;
+uniform float uBass;
+uniform float uKick;
+uniform float uSnare;
+uniform float uHat;
+uniform float uGravity;
+uniform float uVacuum;
+uniform float uJump;
+uniform float uYaw;
+uniform float uPitch;
+uniform float uAspect;
+uniform vec3 uColA;
+uniform vec3 uColB;
+uniform vec3 uColC;
+
+const float PI = 3.14159265, TAU = 6.28318531;
+
+// ---- the sound. tex0 is a ring buffer: x = 64 bands + 8 extra columns (64 kick, 65 snare, 66 hats, 67 level), y = time (60 rows/s)
+float column(float c, float age) { return texture(tex0, vec2((c + 0.5) / 72.0, fract((uHead - 0.5 - clamp(age, 0.0, 8.2) * 60.0) / 512.0))).r; }
+float band(float b, float age) { return column(clamp(b, 0.0, 1.0) * 63.0, age); }     // b: 0 = low .. 1 = high; age in seconds of music time
+
+float hash1(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 hash3(vec3 q) { q = fract(q * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
+float vnoise(vec3 x) {
+	vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+	vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
+	float n0 = mix(mix(hash2(a), hash2(a + vec2(1, 0)), f.x), mix(hash2(a + vec2(0, 1)), hash2(a + vec2(1, 1)), f.x), f.y);
+	float n1 = mix(mix(hash2(b), hash2(b + vec2(1, 0)), f.x), mix(hash2(b + vec2(0, 1)), hash2(b + vec2(1, 1)), f.x), f.y);
+	return mix(n0, n1, f.z);
+}
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+
+// stars on the sphere of directions
+vec3 stars(vec3 d, float tw) {
+	vec3 c = vec3(0.0);
+	for (int i = 0; i < 3; i++) {
+		float s = 38.0 + 34.0 * float(i);
+		vec3 p = d * s, ip = floor(p), f = p - ip - 0.5, h = hash3(ip + 11.0 * float(i));
+		float keep = step(0.965, h.x), r = length(f - (h.yzx - 0.5) * 0.7);
+		float b = keep * exp(-r * r * (90.0 - 14.0 * float(i))) * (0.25 + 2.2 * pow(h.z, 6.0)) * (1.0 + tw * sin(uReal * (3.0 + 9.0 * h.y) + 40.0 * h.x));
+		c += b * mix(vec3(1.0, 0.78, 0.6), vec3(0.68, 0.82, 1.0), h.y);
+	}
+	return c;
+}
+
+// WORLD 1  SINGULARITY
+// A black hole, ray-traced: every light ray is bent step by step by the mass in the centre (Schwarzschild metric, radius 1).
+// The disc is the music: angle = pitch (lows in front, highs behind), distance = time. A new sound lights the inner edge
+// and travels outwards; every kick leaves as a ring of light. The snare fires the jets.
+const float RIN = 2.35, ROUT = 13.0, SPAN = 3.2;
+
+float ringNoise(vec2 p, float per) {                       // value noise, periodic in y
+	vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	float y0 = mod(i.y, per), y1 = mod(i.y + 1.0, per);
+	return mix(mix(hash2(vec2(i.x, y0)), hash2(vec2(i.x + 1.0, y0)), f.x), mix(hash2(vec2(i.x, y1)), hash2(vec2(i.x + 1.0, y1)), f.x), f.y);
+}
+float filaments(float r, float a) {
+	float y = a / TAU, n = 0.0;
+	n += 0.50 * ringNoise(vec2(r * 2.6, y * 10.0), 10.0);
+	n += 0.27 * ringNoise(vec2(r * 6.5 + 7.0, y * 22.0), 22.0);
+	n += 0.23 * ringNoise(vec2(r * 15.0 + 3.0, y * 40.0), 40.0);
+	return n;
+}
+vec4 disc(vec3 x, float r, vec3 v) {
+	float u = (r - RIN) / (ROUT - RIN), phi = atan(x.z, x.x) + PI;
+	float w = 5.2 * pow(r, -1.5), t = uTime * 0.11, n = 0.0;
+	for (int k = 0; k < 2; k++) {                          // two flow phases, so the shear never winds up
+		float ph = fract(t + 0.5 * float(k));
+		n += (1.0 - abs(2.0 * ph - 1.0)) * filaments(r + 9.0 * float(k), phi + (ph - 0.5) * w * 9.0);
+	}
+	n = smoothstep(0.22, 0.86, n);
+	float a = fract((phi + uTime * 0.22 + 1.5 * log(r)) / TAU), b = abs(2.0 * a - 1.0);
+	float s = band(b, u * SPAN), k = column(64.0, u * SPAN);
+	float fall = pow(RIN / r, 1.55);
+	float e = fall * (0.12 + 0.95 * n * n) * (0.62 + 0.75 * uLevel) + s * s * (0.30 + 2.1 * n) * (0.30 + 1.5 * fall) + k * k * (0.30 + 1.3 * n) * (0.30 + 0.95 * fall);
+	float heat = clamp(1.05 * fall + 0.40 * s + 0.30 * k * fall, 0.0, 1.0);
+	vec3 c = mix(uColB, uColA, smoothstep(0.08, 0.55, heat)); c = mix(c, uColC, smoothstep(0.55, 1.05, heat));
+	vec3 tdir = normalize(vec3(-x.z, 0.0, x.x)), nv = normalize(v);
+	float beta = min(0.62, sqrt(0.5 / max(r - 1.0, 0.5))), g = sqrt(1.0 - beta * beta) / (1.0 + beta * dot(tdir, nv));
+	float boost = pow(g, 2.6) * sqrt(max(0.0, 1.0 - 1.0 / r));
+	c = mix(c, c * vec3(0.80, 0.95, 1.25), clamp((g - 1.0) * 0.9, 0.0, 0.6));
+	float edge = smoothstep(0.0, 0.035, u) * (1.0 - smoothstep(0.50, 1.0, u));
+	return vec4(c * e * boost * 3.1, clamp(0.25 + 0.72 * n, 0.0, 0.94)) * edge;
+}
+vec3 sky(vec3 d) {
+	vec3 c = stars(d, 0.35 * uHat);
+	float n = vnoise(d * 2.3 + 3.0) * 0.55 + vnoise(d * 5.1) * 0.3 + vnoise(d * 11.0) * 0.15;
+	float m = vnoise(d * 1.4 + 9.0);
+	c += pow(max(0.0, n - 0.34), 2.0) * (uColB * 0.55 * m + vec3(0.10, 0.16, 0.34) * (1.0 - m)) * 1.5;
+	return c;
+}
+void main(void) {
+	vec2 p = (jit_in.uv * 2.0 - 1.0) * vec2(uAspect, 1.0);
+	p.y -= 0.055;
+	p *= 1.0 + 0.5 * uJump * dot(p, p);
+	p = rot(-0.24 + 0.05 * sin(uReal * 0.07)) * p;
+	float dist = 17.5 - 7.5 * uGravity - 0.35 * uKick - 5.0 * uJump;
+	float yaw = 0.5 + uReal * 0.018 + uYaw, pit = clamp(0.155 + 0.035 * sin(uReal * 0.09) + uPitch, -1.35, 1.35);
+	vec3 ro = dist * vec3(cos(pit) * sin(yaw), sin(pit), cos(pit) * cos(yaw));
+	vec3 fw = normalize(-ro), rt = normalize(cross(fw, vec3(0, 1, 0))), up = cross(rt, fw);
+	vec3 rd = normalize(fw + p.x * 0.52 * rt + p.y * 0.52 * up);
+
+	vec3 x = ro, v = rd, h = cross(x, v), col = vec3(0.0);
+	float h2 = dot(h, h), tr = 1.0, seen = 1.0; bool gone = false;
+	x += v * hash2(gl_FragCoord.xy + fract(uReal) * 61.0) * 0.05;
+	for (int i = 0; i < 130; i++) {
+		float r2 = dot(x, x), r = sqrt(r2);
+		if (r < 1.03) { gone = true; break; }
+		if (r > 26.0 && dot(x, v) > 0.0) break;
+		float dt = r * (r < 4.0 ? 0.055 : 0.085);
+		v -= 1.5 * h2 * x / (r2 * r2 * r) * dt;
+		vec3 q = x + v * dt;
+		if (x.y * q.y < 0.0) {
+			vec3 c = mix(x, q, x.y / (x.y - q.y)); float rr = length(c.xz);
+			if (rr > RIN && rr < ROUT) { vec4 d = disc(c, rr, v); col += tr * seen * d.rgb; tr *= 1.0 - d.a; seen *= seen > 0.9 ? 0.85 : 0.06; }   // images of the disc behind images get finer than a pixel
+		}
+		// hot haze over the inner disc, and the jets
+		float ax = length(x.xz);
+		col += tr * dt * uColA * 0.016 * (0.25 + 1.3 * uBass) * exp(-abs(x.y) * 2.6 - max(0.0, ax - 2.4) * 0.55) * smoothstep(1.6, 2.6, r);
+		col += tr * dt * vec3(0.62, 0.80, 1.0) * uSnare * 0.10 * exp(-ax * 5.0) * smoothstep(1.2, 2.2, abs(x.y)) * exp(-abs(x.y) * 0.22);
+		x = q;
+		if (tr < 0.02) break;
+	}
+	if (!gone) col += tr * sky(normalize(v));
+	float ph = (sqrt(h2) - 2.612) / 0.026; col += tr * mix(uColA, uColC, 0.6) * exp(-ph * ph) * (0.22 + 0.55 * uLevel);           // the photon ring itself, drawn smoothly
+	col = mix(col, col * vec3(1.25, 0.62, 0.42), 0.55 * uGravity);
+	outColor = vec4(max(col, 0.0), 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

@@ -1,0 +1,54 @@
+<jittershader name="qz_bloom_down">
+	<description>QUASAR bloom, downsampling stage</description>
+	<param name="tex0" type="int" default="0" />
+	<param name="tex1" type="int" default="1" />
+	<param name="uAdd" type="float" default="0.0" />
+	<param name="modelViewProjectionMatrix" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="position" type="vec3" state="POSITION" />
+	<param name="texcoord" type="vec2" state="TEXCOORD" />
+	<language name="glsl" version="1.5">
+		<bind param="tex0" program="fp" />
+		<bind param="tex1" program="fp" />
+		<bind param="uAdd" program="fp" />
+		<bind param="modelViewProjectionMatrix" program="vp" />
+		<bind param="position" program="vp" />
+		<bind param="texcoord" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 position;
+in vec2 texcoord;
+out jit_PerVertex { vec2 uv; } jit_out;
+uniform mat4 modelViewProjectionMatrix;
+void main(void) {
+	gl_Position = modelViewProjectionMatrix * vec4(position, 1.0);
+	jit_out.uv = texcoord;
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { vec2 uv; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;
+uniform sampler2D tex1;
+uniform float uAdd;
+
+// Bloom, way down: 13-tap filter at half size. The first stage also takes the interface (tex1), so the lettering glows a little.
+vec3 S(vec2 p) { return min(texture(tex0, p).rgb, vec3(40.0)); }
+float W(vec3 c) { return 1.0 / (1.0 + max(c.r, max(c.g, c.b)) * step(0.001, uAdd)); }      // tames single bright pixels
+void main(void) {
+	vec2 u = jit_in.uv, t = 1.0 / vec2(textureSize(tex0, 0));
+	vec3 a = S(u + t * vec2(-2, 2)), b = S(u + t * vec2(0, 2)), c = S(u + t * vec2(2, 2)), d = S(u + t * vec2(-2, 0)), e = S(u), f = S(u + t * vec2(2, 0));
+	vec3 g = S(u + t * vec2(-2, -2)), h = S(u + t * vec2(0, -2)), i = S(u + t * vec2(2, -2)), j = S(u + t * vec2(-1, 1)), k = S(u + t * vec2(1, 1)), l = S(u + t * vec2(-1, -1)), m = S(u + t * vec2(1, -1));
+	vec3 q0 = (j + k + l + m) * 0.25, q1 = (a + b + d + e) * 0.25, q2 = (b + c + e + f) * 0.25, q3 = (d + e + g + h) * 0.25, q4 = (e + f + h + i) * 0.25;
+	float w0 = 0.5 * W(q0), w1 = 0.125 * W(q1), w2 = 0.125 * W(q2), w3 = 0.125 * W(q3), w4 = 0.125 * W(q4);
+	vec3 o = (q0 * w0 + q1 * w1 + q2 * w2 + q3 * w3 + q4 * w4) / (w0 + w1 + w2 + w3 + w4);
+	if (uAdd > 0.0) { vec2 v = vec2(u.x, 1.0 - u.y); vec4 n = texture(tex1, v); o += uAdd * n.rgb; }
+	outColor = vec4(max(o, 0.0), 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

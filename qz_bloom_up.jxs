@@ -1,0 +1,48 @@
+<jittershader name="qz_bloom_up">
+	<description>QUASAR bloom, upsampling stage</description>
+	<param name="tex0" type="int" default="0" />
+	<param name="tex1" type="int" default="1" />
+	<param name="uSpread" type="float" default="0.85" />
+	<param name="modelViewProjectionMatrix" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="position" type="vec3" state="POSITION" />
+	<param name="texcoord" type="vec2" state="TEXCOORD" />
+	<language name="glsl" version="1.5">
+		<bind param="tex0" program="fp" />
+		<bind param="tex1" program="fp" />
+		<bind param="uSpread" program="fp" />
+		<bind param="modelViewProjectionMatrix" program="vp" />
+		<bind param="position" program="vp" />
+		<bind param="texcoord" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 position;
+in vec2 texcoord;
+out jit_PerVertex { vec2 uv; } jit_out;
+uniform mat4 modelViewProjectionMatrix;
+void main(void) {
+	gl_Position = modelViewProjectionMatrix * vec4(position, 1.0);
+	jit_out.uv = texcoord;
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { vec2 uv; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;
+uniform sampler2D tex1;
+uniform float uSpread;
+
+// Bloom, way up: the smaller level (tex0) is blurred with a 3x3 tent and added to the level above it (tex1).
+void main(void) {
+	vec2 u = jit_in.uv, t = 1.0 / vec2(textureSize(tex0, 0)); vec3 s = texture(tex0, u).rgb * 4.0;
+	s += 2.0 * (texture(tex0, u + t * vec2(1, 0)).rgb + texture(tex0, u - t * vec2(1, 0)).rgb + texture(tex0, u + t * vec2(0, 1)).rgb + texture(tex0, u - t * vec2(0, 1)).rgb);
+	s += texture(tex0, u + t).rgb + texture(tex0, u - t).rgb + texture(tex0, u + t * vec2(1, -1)).rgb + texture(tex0, u + t * vec2(-1, 1)).rgb;
+	outColor = vec4(texture(tex1, u).rgb + uSpread * s / 16.0, 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

@@ -1,0 +1,189 @@
+<jittershader name="qz_final">
+	<description>QUASAR final picture: lens, colour, timeline orbit and interface</description>
+	<param name="tex0" type="int" default="0" />
+	<param name="tex1" type="int" default="1" />
+	<param name="tex2" type="int" default="2" />
+	<param name="tex3" type="int" default="3" />
+	<param name="tex4" type="int" default="4" />
+	<param name="tex5" type="int" default="5" />
+	<param name="uRes" type="vec2" default="2560.0 1440.0" />
+	<param name="uPx" type="float" default="2.0" />
+	<param name="uOrbit" type="vec3" default="640.0 338.0 248.0" />
+	<param name="uPos" type="float" default="0.0" />
+	<param name="uScan" type="float" default="1.0" />
+	<param name="uHover" type="float" default="-1.0" />
+	<param name="uHud" type="float" default="1.0" />
+	<param name="uRing" type="float" default="1.0" />
+	<param name="uScale" type="float" default="1.0" />
+	<param name="uPower" type="float" default="1.0" />
+	<param name="uKick" type="float" default="0.0" />
+	<param name="uLevel" type="float" default="0.0" />
+	<param name="uGravity" type="float" default="0.0" />
+	<param name="uVacuum" type="float" default="0.0" />
+	<param name="uGlitch" type="float" default="0.0" />
+	<param name="uJump" type="float" default="0.0" />
+	<param name="uFlash" type="float" default="0.0" />
+	<param name="uReal" type="float" default="0.0" />
+	<param name="uClock" type="vec4" default="34.0 600.0 120.0 24.0" />
+	<param name="uHead" type="float" default="0.0" />
+	<param name="uInk" type="vec3" default="1.0 0.93 0.84" />
+	<param name="uAcc" type="vec3" default="1.0 0.62 0.25" />
+	<param name="modelViewProjectionMatrix" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="position" type="vec3" state="POSITION" />
+	<param name="texcoord" type="vec2" state="TEXCOORD" />
+	<language name="glsl" version="1.5">
+		<bind param="tex0" program="fp" />
+		<bind param="tex1" program="fp" />
+		<bind param="tex2" program="fp" />
+		<bind param="tex3" program="fp" />
+		<bind param="tex4" program="fp" />
+		<bind param="tex5" program="fp" />
+		<bind param="uRes" program="fp" />
+		<bind param="uPx" program="fp" />
+		<bind param="uOrbit" program="fp" />
+		<bind param="uPos" program="fp" />
+		<bind param="uScan" program="fp" />
+		<bind param="uHover" program="fp" />
+		<bind param="uHud" program="fp" />
+		<bind param="uRing" program="fp" />
+		<bind param="uScale" program="fp" />
+		<bind param="uPower" program="fp" />
+		<bind param="uKick" program="fp" />
+		<bind param="uLevel" program="fp" />
+		<bind param="uGravity" program="fp" />
+		<bind param="uVacuum" program="fp" />
+		<bind param="uGlitch" program="fp" />
+		<bind param="uJump" program="fp" />
+		<bind param="uFlash" program="fp" />
+		<bind param="uReal" program="fp" />
+		<bind param="uClock" program="fp" />
+		<bind param="uHead" program="fp" />
+		<bind param="uInk" program="fp" />
+		<bind param="uAcc" program="fp" />
+		<bind param="modelViewProjectionMatrix" program="vp" />
+		<bind param="position" program="vp" />
+		<bind param="texcoord" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 position;
+in vec2 texcoord;
+out jit_PerVertex { vec2 uv; } jit_out;
+uniform mat4 modelViewProjectionMatrix;
+void main(void) {
+	gl_Position = modelViewProjectionMatrix * vec4(position, 1.0);
+	jit_out.uv = texcoord;
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { vec2 uv; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;
+uniform sampler2D tex1;
+uniform sampler2D tex2;
+uniform sampler2D tex3;
+uniform sampler2D tex4;
+uniform sampler2D tex5;
+uniform vec2 uRes;
+uniform float uPx;
+uniform vec3 uOrbit;
+uniform float uPos;
+uniform float uScan;
+uniform float uHover;
+uniform float uHud;
+uniform float uRing;
+uniform float uScale;
+uniform float uPower;
+uniform float uKick;
+uniform float uLevel;
+uniform float uGravity;
+uniform float uVacuum;
+uniform float uGlitch;
+uniform float uJump;
+uniform float uFlash;
+uniform float uReal;
+uniform vec4 uClock;
+uniform float uHead;
+uniform vec3 uInk;
+uniform vec3 uAcc;
+
+// FINAL PICTURE: world (tex1) + bloom (tex0) + lens + interface (tex2) + the orbit, which is the timeline of the track (tex3 overview, tex4 live spectrum), clock (tex5)
+const float TAU = 6.28318531;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 curve(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 film(vec3 x) { x *= 0.72; float m = max(x.r, max(x.g, max(x.b, 0.0001))); return mix(curve(x), x / m * curve(vec3(m)), 0.55); }   // keeps neon colours saturated
+float cell(float i) { return texture(tex4, vec2((clamp(i, 0.0, 63.0) + 0.5) / 72.0, fract((uHead - 0.5) / 512.0))).r; }
+float live(float b) {                                       // the spectrum as a smooth curve (B-spline through the 64 bands)
+	float x = clamp(b, 0.0, 1.0) * 63.0, i = floor(x), f = x - i, g = 1.0 - f;
+	return (cell(i - 1.0) * g * g * g + cell(i) * (4.0 - 6.0 * f * f + 3.0 * f * f * f) + cell(i + 1.0) * (4.0 - 6.0 * g * g + 3.0 * g * g * g) + cell(i + 2.0) * f * f * f) / 6.0;
+}
+
+void main(void) {
+	vec2 uv = jit_in.uv, q = uv;
+	// GLITCH: torn lines
+	float tick = floor(uReal * 14.0);
+	if (uGlitch > 0.001) {
+		float rows = mix(9.0, 60.0, hash(vec2(tick, 3.0))), h = hash(vec2(floor(uv.y * rows), tick));
+		q.x += uGlitch * step(0.66, h) * (h - 0.83) * 0.42;
+		q.y += uGlitch * step(0.93, hash(vec2(tick, 8.0))) * 0.03;
+	}
+	vec2 d = q - 0.5;
+	float ca = 0.0016 + 0.0050 * uKick * uKick + 0.020 * uJump + 0.016 * uGlitch, k = ca * (0.35 + 3.0 * dot(d, d));
+	vec3 c;
+	if (uJump > 0.01) {                                     // JUMP: the picture is pulled towards the centre
+		c = vec3(0.0); float j = hash(gl_FragCoord.xy + tick);
+		for (int i = 0; i < 12; i++) { float s = 1.0 - uJump * 0.22 * (float(i) + j) / 12.0; c += vec3(texture(tex1, 0.5 + d * s * (1.0 - k)).r, texture(tex1, 0.5 + d * s).g, texture(tex1, 0.5 + d * s * (1.0 + k)).b); }
+		c /= 12.0;
+	} else c = vec3(texture(tex1, 0.5 + d * (1.0 - k)).r, texture(tex1, q).g, texture(tex1, 0.5 + d * (1.0 + k)).b);
+	vec3 bloom = texture(tex0, q).rgb;
+	c = c * 0.92 + bloom * (0.085 + 0.05 * uJump + 0.03 * uKick * uKick);
+	c = mix(c, vec3(dot(c, vec3(0.30, 0.55, 0.15))) * vec3(0.82, 0.95, 1.12), 0.72 * uVacuum);     // VACUUM: the colour leaves
+	c *= mix(0.62, 1.0, uPower);
+	float vg = length((uv - 0.5) * vec2(1.05, 0.95)); c *= 1.0 - (0.42 + 0.4 * uVacuum) * smoothstep(0.34, 0.92 - 0.2 * uVacuum, vg);
+	c += uFlash * uFlash * vec3(1.0, 0.97, 0.92) * 2.6;
+	c = film(c);
+
+	// soft shade where the lettering sits
+	float yb = 1.0 - uv.y;
+	c *= 1.0 - uHud * (0.62 * smoothstep(0.74, 1.0, yb) + 0.36 * smoothstep(0.20, 0.0, yb));
+	float halo = 0.0; vec2 hs = 6.5 * uPx * uScale / uRes;                       // and a soft dark halo around every letter
+	for (int i = 0; i < 16; i++) { float t = float(i) * 2.399963, s = sqrt((float(i) + 0.5) / 16.0); halo += texture(tex2, vec2(uv.x, yb) + s * vec2(cos(t), sin(t)) * hs).a; }
+	c *= 1.0 - uHud * 0.80 * smoothstep(0.0, 0.13, halo / 16.0);
+
+	// the orbit
+	vec2 P = vec2(uv.x, yb) * uRes / uPx, o = P - uOrbit.xy; float R = uOrbit.z / uScale, r = length(o) / uScale, aa = 1.0 / (uPx * uScale), an = fract(atan(o.x, -o.y) / TAU);
+	float ink = 0.0, acc = 0.0;
+	float sb = live(abs(2.0 * an - 1.0)), rs = R - 7.0 - 34.0 * sb * sb, v = r - rs, fw = clamp(fwidth(v), 0.001, 3.0 * aa + 1.5);
+	if (r > R - 60.0 && r < R + 60.0) {
+		const float N = 288.0, GAP = 0.010; float f = (an - GAP) / (1.0 - 2.0 * GAP), arc = TAU * R * (1.0 - 2.0 * GAP);
+		if (f > 0.0 && f < 1.0) {
+			float i = floor(f * N), m = (i + 0.5) / N, off = abs(f - m) * arc; vec4 w = texture(tex3, vec2(m, 0.5));
+			float len = 1.5 + 25.0 * pow(clamp(w.r, 0.0, 1.0), 1.25), seen = smoothstep(uScan + 0.002, uScan - 0.03, m), done = smoothstep(uPos + 0.0012, uPos - 0.0012, m);
+			float b = smoothstep(0.85 + aa, 0.85 - aa, off) * smoothstep(R + 6.0 - aa, R + 6.0, r) * smoothstep(R + 6.0 + len + aa, R + 6.0 + len, r) * seen;
+			ink += b * 0.34 * (1.0 - done); acc += b * done * 0.95;
+			if (uScan < 0.999) acc += 0.9 * exp(-pow((f - uScan) * 220.0, 2.0)) * smoothstep(R, R + 6.0, r) * smoothstep(R + 34.0, R + 10.0, r);
+			float ln = smoothstep(0.55 + aa, 0.55 - aa * 0.5, abs(r - R)); ink += 0.30 * ln * (1.0 - done); acc += 0.95 * ln * done;
+			if (uHover >= 0.0) { float hv = smoothstep(0.7 + aa, 0.7 - aa, abs(f - uHover) * arc) * smoothstep(R - 9.0, R - 8.0, r) * smoothstep(R + 37.0, R + 36.0, r); ink += hv; }
+			float tail = clamp(1.0 - (uPos - f) * 9.0, 0.0, 1.0) * step(f, uPos); acc += tail * tail * exp(-abs(r - R) * 0.55) * 0.9 * uPower;
+		}
+		float ha = (GAP + uPos * (1.0 - 2.0 * GAP)) * TAU; vec2 hp = R * vec2(sin(ha), -cos(ha)); float hd = length(o / uScale - hp);
+		ink += smoothstep(4.2 + aa, 4.2 - aa, hd); acc += 0.75 * exp(-hd * 0.22) + 0.35 * exp(-hd * 0.07) * (0.4 + uKick);
+		ink += 0.55 * smoothstep(fw * 1.6, 0.0, abs(v)) * uPower; acc += 0.16 * step(rs, r) * step(r, R - 7.0) * uPower;
+	}
+	c = mix(c, uInk, clamp(ink, 0.0, 1.0) * uRing); c += uAcc * acc * uRing * (1.0 - 0.6 * clamp(ink, 0.0, 1.0));
+
+	// lettering
+	vec2 hu = vec2(uv.x + (q.x - uv.x) * 0.35, yb); vec4 hud = texture(tex2, hu);
+	c = c * (1.0 - hud.a * uHud) + hud.rgb * uHud;           // the interface arrives with its colours already multiplied by alpha
+	vec2 cu = (vec2(P.x + (q.x - uv.x) * 0.35 * uRes.x / uPx, P.y) - uClock.xy) / uClock.zw;
+	if (cu.x > 0.0 && cu.x < 1.0 && cu.y > 0.0 && cu.y < 1.0) { vec4 ck = texture(tex5, cu); c = c * (1.0 - ck.a * uHud) + ck.rgb * uHud; }
+	c += (hash(gl_FragCoord.xy + fract(uReal) * 97.0) - 0.5) * (0.018 + 0.05 * uGlitch) + (hash(gl_FragCoord.yx + fract(uReal) * 31.0) - 0.5) / 255.0;
+	outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

@@ -1,0 +1,180 @@
+<jittershader name="qz_world2_hyperspace">
+	<description>QUASAR world 2: a tunnel whose walls are the spectrogram of the music</description>
+	<param name="tex0" type="int" default="0" />
+	<param name="uHead" type="float" default="0.0" />
+	<param name="uTime" type="float" default="0.0" />
+	<param name="uReal" type="float" default="0.0" />
+	<param name="uLevel" type="float" default="0.0" />
+	<param name="uBass" type="float" default="0.0" />
+	<param name="uKick" type="float" default="0.0" />
+	<param name="uSnare" type="float" default="0.0" />
+	<param name="uHat" type="float" default="0.0" />
+	<param name="uGravity" type="float" default="0.0" />
+	<param name="uVacuum" type="float" default="0.0" />
+	<param name="uJump" type="float" default="0.0" />
+	<param name="uYaw" type="float" default="0.0" />
+	<param name="uPitch" type="float" default="0.0" />
+	<param name="uAspect" type="float" default="1.7778" />
+	<param name="uColA" type="vec3" default="0.35 0.80 1.0" />
+	<param name="uColB" type="vec3" default="0.52 0.24 1.0" />
+	<param name="uColC" type="vec3" default="0.92 0.97 1.0" />
+	<param name="modelViewProjectionMatrix" type="mat4" state="MODELVIEW_PROJECTION_MATRIX" />
+	<param name="position" type="vec3" state="POSITION" />
+	<param name="texcoord" type="vec2" state="TEXCOORD" />
+	<language name="glsl" version="1.5">
+		<bind param="tex0" program="fp" />
+		<bind param="uHead" program="fp" />
+		<bind param="uTime" program="fp" />
+		<bind param="uReal" program="fp" />
+		<bind param="uLevel" program="fp" />
+		<bind param="uBass" program="fp" />
+		<bind param="uKick" program="fp" />
+		<bind param="uSnare" program="fp" />
+		<bind param="uHat" program="fp" />
+		<bind param="uGravity" program="fp" />
+		<bind param="uVacuum" program="fp" />
+		<bind param="uJump" program="fp" />
+		<bind param="uYaw" program="fp" />
+		<bind param="uPitch" program="fp" />
+		<bind param="uAspect" program="fp" />
+		<bind param="uColA" program="fp" />
+		<bind param="uColB" program="fp" />
+		<bind param="uColC" program="fp" />
+		<bind param="modelViewProjectionMatrix" program="vp" />
+		<bind param="position" program="vp" />
+		<bind param="texcoord" program="vp" />
+		<program name="vp" type="vertex">
+<![CDATA[
+#version 330 core
+in vec3 position;
+in vec2 texcoord;
+out jit_PerVertex { vec2 uv; } jit_out;
+uniform mat4 modelViewProjectionMatrix;
+void main(void) {
+	gl_Position = modelViewProjectionMatrix * vec4(position, 1.0);
+	jit_out.uv = texcoord;
+}
+]]>
+		</program>
+		<program name="fp" type="fragment">
+<![CDATA[
+#version 330 core
+in jit_PerVertex { vec2 uv; } jit_in;
+layout (location = 0) out vec4 outColor;
+uniform sampler2D tex0;
+uniform float uHead;
+uniform float uTime;
+uniform float uReal;
+uniform float uLevel;
+uniform float uBass;
+uniform float uKick;
+uniform float uSnare;
+uniform float uHat;
+uniform float uGravity;
+uniform float uVacuum;
+uniform float uJump;
+uniform float uYaw;
+uniform float uPitch;
+uniform float uAspect;
+uniform vec3 uColA;
+uniform vec3 uColB;
+uniform vec3 uColC;
+
+const float PI = 3.14159265, TAU = 6.28318531;
+
+// ---- the sound. tex0 is a ring buffer: x = 64 bands + 8 extra columns (64 kick, 65 snare, 66 hats, 67 level), y = time (60 rows/s)
+float column(float c, float age) { return texture(tex0, vec2((c + 0.5) / 72.0, fract((uHead - 0.5 - clamp(age, 0.0, 8.2) * 60.0) / 512.0))).r; }
+float band(float b, float age) { return column(clamp(b, 0.0, 1.0) * 63.0, age); }     // b: 0 = low .. 1 = high; age in seconds of music time
+
+float hash1(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 hash3(vec3 q) { q = fract(q * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yxx) * q.zyx); }
+float vnoise(vec3 x) {
+	vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+	vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
+	float n0 = mix(mix(hash2(a), hash2(a + vec2(1, 0)), f.x), mix(hash2(a + vec2(0, 1)), hash2(a + vec2(1, 1)), f.x), f.y);
+	float n1 = mix(mix(hash2(b), hash2(b + vec2(1, 0)), f.x), mix(hash2(b + vec2(0, 1)), hash2(b + vec2(1, 1)), f.x), f.y);
+	return mix(n0, n1, f.z);
+}
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+
+// stars on the sphere of directions
+vec3 stars(vec3 d, float tw) {
+	vec3 c = vec3(0.0);
+	for (int i = 0; i < 3; i++) {
+		float s = 38.0 + 34.0 * float(i);
+		vec3 p = d * s, ip = floor(p), f = p - ip - 0.5, h = hash3(ip + 11.0 * float(i));
+		float keep = step(0.965, h.x), r = length(f - (h.yzx - 0.5) * 0.7);
+		float b = keep * exp(-r * r * (90.0 - 14.0 * float(i))) * (0.25 + 2.2 * pow(h.z, 6.0)) * (1.0 + tw * sin(uReal * (3.0 + 9.0 * h.y) + 40.0 * h.x));
+		c += b * mix(vec3(1.0, 0.78, 0.6), vec3(0.68, 0.82, 1.0), h.y);
+	}
+	return c;
+}
+
+// WORLD 2  HYPERSPACE
+// A six-sided tunnel. Its walls are the spectrogram: height = pitch (lows on the floor, highs on the ceiling, mirrored left
+// and right), depth = time. A new sound appears at the far end and rushes past; every kick is a gate of light.
+const float SPEED = 9.0, FAR = 13.0, CELL = 0.95, PANELS = 32.0;
+
+float hexagon(vec2 q) { q = abs(q); return max(q.x * 0.8660254 + q.y * 0.5, q.y); }
+vec2 bend(float z) { return z * z * 0.0085 * vec2(sin(uTime * 0.31) + 0.6 * sin(uTime * 0.17 + 1.0), 0.7 * cos(uTime * 0.23)) + z * vec2(0.34 * uYaw, -0.34 * uPitch); }
+float bar(float x, float half_, float w) { return smoothstep(half_ + w, half_ - w, abs(x)); }
+
+void main(void) {
+	vec2 p0 = (jit_in.uv * 2.0 - 1.0) * vec2(uAspect, 1.0);
+	p0.y -= 0.055;
+	vec2 p = p0 * (1.0 - 0.10 * uKick - 0.45 * uJump + 0.35 * uGravity);
+	float z = 1.0 / max(hexagon(p), 0.02); vec2 q = p;
+	for (int i = 0; i < 5; i++) { q = p - bend(z) / z; z = mix(z, 1.0 / max(hexagon(q), 0.014), 0.8); }
+	float roll = 0.22 * sin(uTime * 0.13) + 0.02 * z * sin(uTime * 0.19);
+	vec2 w = rot(roll) * q; z = 1.0 / max(hexagon(w), 0.014); z = mix(z, 1.0 / max(hexagon(q), 0.014), 0.0);
+	float fog = exp(-z * 0.075) * mix(0.16, 1.0, smoothstep(0.75, 2.6, z)), run = uTime * SPEED;      // dark in the distance and close to the eye
+	vec3 col = vec3(0.0);
+
+	// wall panels
+	float a = atan(w.x, -w.y), b = abs(a) / PI;
+	float pn = b * PANELS, ip = floor(pn), fp = fract(pn) - 0.5;
+	float zw = (z + run) / CELL, iz = floor(zw), fz = fract(zw) - 0.5;
+	float age = max(0.0, (FAR - (iz * CELL - run)) / SPEED);
+	float s = band((ip + 0.5) / PANELS, age), k = column(64.0, age), sn = column(65.0, age);
+	float pxa = fwidth(b) * PANELS, pxz = min(fwidth(z) / CELL, 2.0);
+	if (pxa > 0.6) pxa = 0.02;
+	float lod = 1.0 - smoothstep(0.35, 1.1, pxz);
+	float shape = mix(0.62, bar(fp, 0.40, max(pxa, 0.02)) * bar(fz, 0.40, max(pxz, 0.02)), lod);
+	vec3 tone = mix(uColB, uColA, smoothstep(0.04, 0.50, b)); tone = mix(tone, vec3(1.0, 0.16, 0.58), smoothstep(0.55, 0.95, b)); tone *= tone * 1.25;
+	float e = s * s * s * 3.0 * (1.0 - 0.35 * uLevel), glow = exp(-dot(vec2(fp, fz), vec2(fp, fz)) * 5.0);
+	col += fog * shape * (tone * (e * (0.45 + 0.9 * glow) + 0.012) + mix(tone, uColC, 0.45) * pow(s, 8.0) * glow * 2.6);
+	float rim = mix(0.18, (bar(fp, 0.47, max(pxa, 0.02)) - bar(fp, 0.41, max(pxa, 0.02))) + (bar(fz, 0.47, max(pxz, 0.02)) - bar(fz, 0.41, max(pxz, 0.02))), lod);
+	col += fog * clamp(rim, 0.0, 1.0) * (tone + 0.03) * (0.05 + 1.3 * s * s);
+
+	// ribs along the six corners, and a gate of light for every kick
+	float c6 = abs(mod(atan(w.y, w.x) + PI / 6.0 * 0.0, PI / 3.0) - PI / 6.0), rib = 0.0;
+	c6 = abs(mod(atan(w.y, w.x), PI / 3.0) - 0.0); c6 = min(c6, PI / 3.0 - c6);
+	rib = exp(-c6 * 46.0) + 0.35 * exp(-c6 * 12.0);
+	float bs = band(0.12, age);
+	col += fog * rib * (uColA * uColA * 0.10 + mix(uColA, uColC, 0.25) * bs * bs * 1.3);
+	float gate = mix(0.22, exp(-abs(fz) * 13.0) + 0.16 * exp(-abs(fz) * 3.0), lod);
+	col += fog * gate * k * k * mix(uColB, vec3(0.75, 0.65, 1.0), 0.35) * 3.4;
+	col += fog * gate * sn * sn * vec3(1.0, 0.12, 0.50) * 1.5 * smoothstep(0.30, 0.85, b);
+
+	// light streaks in the free space
+	float an = atan(q.y, q.x), rr = length(q);
+	for (int l = 0; l < 3; l++) {
+		float n = 90.0 + 60.0 * float(l), id = floor((an / TAU + 0.5) * n), h1 = hash1(id + 131.0 * float(l)), h3 = hash1(id * 1.7 + 77.0 * float(l));
+		float off = (fract((an / TAU + 0.5) * n) - 0.5) * TAU / n, R = 0.22 + 0.62 * h3, sp = SPEED * (1.6 + 1.6 * h1);
+		float zs = 16.0 - mod(h1 * 97.0 + uTime * sp, 16.0), len = 0.5 + 2.6 * uLevel + 9.0 * uJump, z2 = R / max(rr, 0.001);
+		float on = smoothstep(zs - 0.05, zs + 0.02, z2) * smoothstep(zs + len, zs, z2) * step(0.45, hash1(id * 3.1 + floor((h1 * 97.0 + uTime * sp) / 16.0)));
+		float wd = 0.0012 + 0.0018 * rr; col += on * exp(-pow(off * rr / wd, 2.0)) * mix(uColC, uColA, 0.45 * h3) * (0.8 + 1.6 * uLevel + 1.2 * uHat) * smoothstep(17.0, 4.0, zs) * 1.1;
+	}
+	// the exit
+	vec2 c = p - bend(FAR + 6.0) / (FAR + 6.0); float d = dot(c, c);
+	col += mix(uColA, uColC, 0.5) * (0.0010 + 0.0042 * uLevel + 0.0065 * uKick * uKick) / (d + 0.0016);
+	col += uColA * exp(-abs(c.y) * 90.0) * exp(-abs(c.x) * 2.2) * (0.05 + 0.75 * uKick * uKick);
+	col += uColC * uJump * uJump * 0.35 / (0.25 + 3.0 * d);
+	col = mix(col, vec3(dot(col, vec3(0.35, 0.5, 0.35))) * vec3(1.35, 0.30, 0.16), 0.85 * uGravity);
+	outColor = vec4(max(col, 0.0), 1.0);
+}
+]]>
+		</program>
+	</language>
+</jittershader>

@@ -1,0 +1,7 @@
+# your own takes and pictures stay on your computer
+recordings/*
+!recordings/README.md
+.DS_Store
+__pycache__/
+~$*
+tools/render_tracks
