@@ -1,0 +1,5 @@
+{
+    "01 Event Horizon.m4a":    { "title": "Event Horizon",    "bpm": 90,  "offset": 0, "note": "C MINOR",  "world": 1 },
+    "02 Lightspeed.m4a":       { "title": "Lightspeed",       "bpm": 174, "offset": 0, "note": "G MINOR",  "world": 2 },
+    "03 Titan After Dark.m4a": { "title": "Titan After Dark", "bpm": 108, "offset": 0, "note": "E DORIAN", "world": 3 }
+}
