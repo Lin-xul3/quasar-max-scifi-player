@@ -1,0 +1,90 @@
+// DECK  -  two tape decks (buffer~ qz_a, qz_b) with one transport.
+// in1 = not used.  out1/out2 = stereo, out3 = position of the live deck in samples of its file, out4 = tape speed.
+// Pausing brakes the tape, so the pitch falls to zero; starting spins it up again.
+Buffer bufa("qz_a");
+Buffer bufb("qz_b");
+Param deck(0);                      // live deck: 0 = A, 1 = B (a change cross-fades)
+Param play(0);                      // 1 = run, 0 = brake
+Param speed(1);                     // tape speed; GRAVITY lowers it to 0.5 (one octave down)
+Param sra(44100); Param srb(44100); // sample rates of the two files
+Param cuea(0); Param cueb(0);       // start point of a deck when it goes live, samples
+Param seekto(0); Param seekid(0);   // jump to seekto whenever seekid changes
+Param loopon(0);                    // GLITCH: beat-synchronous loop; the tape keeps running underneath
+Param beatlen(22050); Param beatzero(0); // beat grid of the live file, samples
+
+History tape(0);
+History posa(0); History posb(0);
+History cross(0);
+History duckc(0);
+History loops(0);
+History lastdeck(0); History lastseek(0); History lastloop(0);
+
+// tape inertia: quick to start, slower to stop
+target = play*speed;
+dif = target - tape;
+coef = dif > 0 ? 1 - exp(-1/(0.07*samplerate)) : 1 - exp(-1/(0.17*samplerate));
+tp = tape + dif*coef;
+tp = abs(target - tp) < 0.0005 ? target : tp;
+
+pa = posa;
+pb = posb;
+if (deck != lastdeck) {             // a deck goes live at its cue point
+	if (deck < 0.5) { pa = cuea; } else { pb = cueb; }
+}
+
+// a seek: 6 ms fade out, move, 6 ms fade in
+fade = 0.006*samplerate;
+dc = seekid != lastseek ? 2*fade : duckc;
+moving = dc > fade && dc - 1 <= fade;
+dc = max(dc - 1, 0);
+if (moving) {
+	if (deck < 0.5) { pa = seekto; } else { pb = seekto; }
+}
+gs = dc > fade ? (dc - fade)/fade : 1 - dc/fade;
+
+// deck cross-fade, 0.25 s
+inc = 1/(0.25*samplerate);
+cr = cross + clamp(deck - cross, -inc, inc);
+ga = cos(cr*pi*0.5);
+gb = sin(cr*pi*0.5);
+
+// beat loop: 1/2 beat, then 1/4, then 1/8 (it starts on the sixteenth-note grid)
+live = deck < 0.5 ? pa : pb;
+sixteenth = max(beatlen*0.25, 64);
+ls = loops;
+if (loopon > 0.5 && lastloop < 0.5) { ls = beatzero + floor((live - beatzero)/sixteenth)*sixteenth; }
+el = (live - ls)/max(beatlen, 256);
+ln = (el < 2 ? 0.5 : (el < 4 ? 0.25 : 0.125))*max(beatlen, 256);
+ph = (live - ls) - floor((live - ls)/ln)*ln;
+wl = loopon > 0.5 ? clamp(min(ph, ln - ph)/90, 0, 1) : 1;
+rd = loopon > 0.5 ? ls + ph : live;
+ra = deck < 0.5 ? rd : pa;
+rb = deck < 0.5 ? pb : rd;
+
+cha = channels(bufa) > 1 ? 1 : 0;
+chb = channels(bufb) > 1 ? 1 : 0;
+al = peek(bufa, ra, 0, interp="cubic");
+ar = peek(bufa, ra, cha, interp="cubic");
+bl = peek(bufb, rb, 0, interp="cubic");
+br = peek(bufb, rb, chb, interp="cubic");
+
+gt = clamp(tp*6, 0, 1)*gs*wl;
+out1 = (al*ga + bl*gb)*gt;
+out2 = (ar*ga + br*gb)*gt;
+out3 = live;
+out4 = tp;
+
+// at normal speed the tape settles on whole samples, so playback is bit-exact
+if (tp == 1 && loopon < 0.5) {
+	if (sra == samplerate) { pa = pa + (round(pa) - pa)*0.002; }
+	if (srb == samplerate) { pb = pb + (round(pb) - pb)*0.002; }
+}
+posa = pa + tp*sra/samplerate;
+posb = pb + tp*srb/samplerate;
+tape = tp;
+cross = cr;
+duckc = dc;
+loops = ls;
+lastdeck = deck;
+lastseek = seekid;
+lastloop = loopon;

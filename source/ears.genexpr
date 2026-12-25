@@ -1,0 +1,83 @@
+// EARS  -  what the picture hears.  64 constant-Q bands (32 Hz .. 16 kHz, seven per octave), beat pulses, levels.
+// The values are written to buffer~ qz_tap; quasar.js reads them once per video frame.
+//   0-63 band envelopes | 64 kick | 65 snare | 66 hats | 67 level L | 68 level R | 69 position | 70 tape speed | 71 sample clock
+// in1/in2 = stereo after the effects, in3 = position, in4 = tape speed.
+Buffer tap("qz_tap");
+Data c1(64); Data c2(64); Data c3(64); Data ck(64); Data at(64);   // filter coefficients, computed once
+Data s1(64); Data s2(64); Data s3(64); Data s4(64); Data ev(64);   // filter states and envelopes
+History ready(0); History count(0); History clock(0);
+// state: beat pulses
+History lo(0); History lo2(0); History ef(0); History es(0); History kp(0); History kw(0);
+History h1(0); History h2(0); History sf(0); History ss(0); History sp(0); History sw(0);
+History t1(0); History hf(0); History hs(0); History hp(0);
+History ll(0); History lr(0);
+
+if (ready != samplerate) {
+	for (i = 0; i < 64; i += 1) {
+		f = 32*pow(2, i*9/63);
+		q = 3 + 5*clamp(i/40, 0, 1);
+		g = tan(pi*f/samplerate);
+		k = 1/q;
+		a = 1/(1 + g*(g + k));
+		poke(c1, a, i); poke(c2, g*a, i); poke(c3, g*g*a, i); poke(ck, k, i);
+		poke(at, 1 - exp(-1/(samplerate*(0.002 + 0.25/f))), i);
+	}
+	ready = samplerate;
+}
+
+m = 0.5*(in1 + in2);
+rel = exp(-1/(0.085*samplerate));
+for (i = 0; i < 64; i += 1) {
+	a1 = peek(c1, i); a2 = peek(c2, i); a3 = peek(c3, i); k = peek(ck, i);
+	z1 = peek(s1, i); z2 = peek(s2, i);
+	v3 = m - z2; v1 = a1*z1 + a2*v3; v2 = z2 + a2*z1 + a3*v3;
+	poke(s1, 2*v1 - z1, i); poke(s2, 2*v2 - z2, i);
+	x = v1*k;
+	z3 = peek(s3, i); z4 = peek(s4, i);
+	v3 = x - z4; v1 = a1*z3 + a2*v3; v2 = z4 + a2*z3 + a3*v3;
+	poke(s3, 2*v1 - z3, i); poke(s4, 2*v2 - z4, i);
+	x = abs(v1*k);
+	old = peek(ev, i);
+	poke(ev, x > old ? old + (x - old)*peek(at, i) : old*rel, i);
+}
+
+// beat pulses: a short envelope that jumps above its own slow average
+kl = 1 - exp(-twopi*105/samplerate);
+lo = lo + (m - lo)*kl;
+lo2 = lo2 + (lo - lo2)*kl;
+x = abs(lo2);
+ef = max(x, ef*exp(-1/(0.045*samplerate)));
+es = es + (ef - es)*(1 - exp(-1/(0.35*samplerate)));
+hit = ef > es*1.45 && ef > 0.03 && kw <= 0;
+kw = hit ? 0.17*samplerate : max(kw - 1, 0);
+kp = hit ? 1 : kp*exp(-1/(0.16*samplerate));
+
+h1 = h1 + (m - h1)*(1 - exp(-twopi*1900/samplerate));
+h2 = h2 + ((m - h1) - h2)*(1 - exp(-twopi*6000/samplerate));
+x = abs(h2);
+sf = max(x, sf*exp(-1/(0.03*samplerate)));
+ss = ss + (sf - ss)*(1 - exp(-1/(0.4*samplerate)));
+hit = sf > ss*2.1 && sf > 0.02 && sw <= 0;
+sw = hit ? 0.14*samplerate : max(sw - 1, 0);
+sp = hit ? 1 : sp*exp(-1/(0.12*samplerate));
+
+t1 = t1 + (m - t1)*(1 - exp(-twopi*9000/samplerate));
+x = abs(m - t1);
+hf = max(x, hf*exp(-1/(0.015*samplerate)));
+hs = hs + (hf - hs)*(1 - exp(-1/(0.25*samplerate)));
+hp = max(clamp((hf/max(hs, 0.0005) - 1.3)*0.8, 0, 1), hp*exp(-1/(0.05*samplerate)));
+
+kv = 1 - exp(-1/(0.05*samplerate));
+ll = ll + (in1*in1 - ll)*kv;
+lr = lr + (in2*in2 - lr)*kv;
+
+clock = clock + 1;
+count = count + 1;
+if (count >= 128) {
+	count = 0;
+	for (i = 0; i < 64; i += 1) { poke(tap, peek(ev, i), i); }
+	poke(tap, kp, 64); poke(tap, sp, 65); poke(tap, hp, 66);
+	poke(tap, sqrt(ll), 67); poke(tap, sqrt(lr), 68);
+	poke(tap, in3/65536, 69); poke(tap, in4, 70); poke(tap, clock - floor(clock/1000000)*1000000, 71);
+}
+out1 = kp;

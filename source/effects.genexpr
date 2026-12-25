@@ -1,0 +1,121 @@
+// EFFECTS  -  GRAVITY, VACUUM, GLITCH and the JUMP sound, a feedback-delay-network space, volume.
+// With all effects at zero the signal passes through unchanged.
+// in1/in2 = stereo.  out1/out2 = after the volume (to the speakers), out3/out4 = before it (analysis, recorder).
+Param gravity(0);                   // 0..1  the low-pass closes and the space opens (the deck slows down at the same time)
+Param vacuum(0);                    // 0..1  the high-pass rises and the sound floats in a long space
+Param crush(0);                     // 0..1  sample-and-hold and bit reduction
+Param jump(0);                      // 0..1  hyperspace whoosh between two tracks
+Param volume(0.8);
+
+History gs(0); History vs(0); History cs(0); History js(0); History ls(0);
+// state: glitch
+History hc(0); History hl(0); History hr(0);
+// state: gravity low-pass
+History a1(0); History a2(0); History a3(0); History a4(0);
+History b1(0); History b2(0); History b3(0); History b4(0);
+// state: vacuum high-pass
+History e1(0); History e2(0); History e3(0); History e4(0);
+History f1(0); History f2(0); History f3(0); History f4(0);
+// state: jump sound
+History n1(0); History n2(0); History n3(0); History n4(0); History ep(0); History eq(0);
+// state: space
+Delay z1(8192); Delay z2(8192); Delay z3(8192); Delay z4(8192);
+Delay z5(8192); Delay z6(8192); Delay z7(8192); Delay z8(8192);
+History l1(0); History l2(0); History l3(0); History l4(0);
+History l5(0); History l6(0); History l7(0); History l8(0);
+History q1l(0); History q2l(0); History q1r(0); History q2r(0);
+
+ks = 1 - exp(-1/(0.03*samplerate));
+gv = gs + (clamp(gravity, 0, 1) - gs)*ks;
+vv = vs + (clamp(vacuum, 0, 1) - vs)*ks;
+cv = cs + (clamp(crush, 0, 1) - cs)*ks;
+jv = js + (clamp(jump, 0, 1) - js)*ks;
+vl = ls + (clamp(volume, 0, 1) - ls)*ks;
+gs = gv; vs = vv; cs = cv; js = jv; ls = vl;
+
+xl = in1;
+xr = in2;
+
+// GLITCH: sample-and-hold plus quantisation
+hn = hc - 1;
+take = hn <= 0;
+hn = take ? 1 + floor(cv*13) : hn;
+hz = pow(2, 12 - 7*cv);
+hql = take ? round(xl*hz)/hz : hl;
+hqr = take ? round(xr*hz)/hz : hr;
+hc = hn; hl = hql; hr = hqr;
+xl = mix(xl, hql, clamp(cv*0.8, 0, 1));
+xr = mix(xr, hqr, clamp(cv*0.8, 0, 1));
+
+// GRAVITY: resonant 24 dB low-pass, 18 kHz down to 380 Hz
+fl = 18000*pow(380/18000, pow(gv, 0.7));
+g = tan(pi*min(fl, 0.45*samplerate)/samplerate);
+k = 1.42 - 0.5*gv;
+d1 = 1/(1 + g*(g + k)); d2 = g*d1; d3 = g*d2;
+t3 = xl - a2; t1 = d1*a1 + d2*t3; t2 = a2 + d2*a1 + d3*t3; a1 = 2*t1 - a1; a2 = 2*t2 - a2; fa = t2;
+t3 = fa - a4; t1 = d1*a3 + d2*t3; t2 = a4 + d2*a3 + d3*t3; a3 = 2*t1 - a3; a4 = 2*t2 - a4; fa = t2;
+u3 = xr - b2; u1 = d1*b1 + d2*u3; u2 = b2 + d2*b1 + d3*u3; b1 = 2*u1 - b1; b2 = 2*u2 - b2; fb = u2;
+u3 = fb - b4; u1 = d1*b3 + d2*u3; u2 = b4 + d2*b3 + d3*u3; b3 = 2*u1 - b3; b4 = 2*u2 - b4; fb = u2;
+ml = clamp(gv*14, 0, 1);
+xl = mix(xl, fa*(1 - 0.25*gv), ml);
+xr = mix(xr, fb*(1 - 0.25*gv), ml);
+
+// VACUUM: 24 dB high-pass, 20 Hz up to 1.9 kHz
+fh = 20*pow(1900/20, pow(vv, 0.6));
+g = tan(pi*fh/samplerate);
+k = 1.2;
+d1 = 1/(1 + g*(g + k)); d2 = g*d1; d3 = g*d2;
+t3 = xl - e2; t1 = d1*e1 + d2*t3; t2 = e2 + d2*e1 + d3*t3; e1 = 2*t1 - e1; e2 = 2*t2 - e2; fa = xl - k*t1 - t2;
+t3 = fa - e4; t1 = d1*e3 + d2*t3; t2 = e4 + d2*e3 + d3*t3; e3 = 2*t1 - e3; e4 = 2*t2 - e4; fa = fa - k*t1 - t2;
+u3 = xr - f2; u1 = d1*f1 + d2*u3; u2 = f2 + d2*f1 + d3*u3; f1 = 2*u1 - f1; f2 = 2*u2 - f2; fb = xr - k*u1 - u2;
+u3 = fb - f4; u1 = d1*f3 + d2*u3; u2 = f4 + d2*f3 + d3*u3; f3 = 2*u1 - f3; f4 = 2*u2 - f4; fb = fb - k*u1 - u2;
+mh = clamp(vv*14, 0, 1);
+xl = mix(xl, fa, mh);
+xr = mix(xr, fb, mh);
+
+// JUMP: rising noise band and an engine tone
+g = tan(pi*min(260*pow(2, 5*jv), 0.4*samplerate)/samplerate);
+k = 0.55;
+d1 = 1/(1 + g*(g + k)); d2 = g*d1; d3 = g*d2;
+t3 = noise() - n2; t1 = d1*n1 + d2*t3; t2 = n2 + d2*n1 + d3*t3; n1 = 2*t1 - n1; n2 = 2*t2 - n2; wa = t1*k;
+u3 = noise() - n4; u1 = d1*n3 + d2*u3; u2 = n4 + d2*n3 + d3*u3; n3 = 2*u1 - n3; n4 = 2*u2 - n4; wb = u1*k;
+q1 = fract(ep + 55*pow(2, 3*jv)/samplerate); ep = q1;
+q2 = fract(eq + 55.6*pow(2, 3*jv)/samplerate); eq = q2;
+eng = sin(twopi*q1 + 2*sin(twopi*q2))*0.10;
+ja = jv*jv;
+xl = xl + ja*(0.85*wa + eng);
+xr = xr + ja*(0.85*wb - eng*0.7);
+
+// SPACE: eight-line feedback delay network, only fed by GRAVITY, VACUUM and JUMP
+sr = samplerate/44100;
+kd = 1 - exp(-twopi*(5200 - 2600*gv)/samplerate);
+r1 = l1 + (z1.read(1789*sr) - l1)*kd; l1 = r1;
+r2 = l2 + (z2.read(2143*sr) - l2)*kd; l2 = r2;
+r3 = l3 + (z3.read(2503*sr) - l3)*kd; l3 = r3;
+r4 = l4 + (z4.read(2897*sr) - l4)*kd; l4 = r4;
+r5 = l5 + (z5.read(3251*sr) - l5)*kd; l5 = r5;
+r6 = l6 + (z6.read(3613*sr) - l6)*kd; l6 = r6;
+r7 = l7 + (z7.read(4007*sr) - l7)*kd; l7 = r7;
+r8 = l8 + (z8.read(4447*sr) - l8)*kd; l8 = r8;
+s1 = r1 + r2; s2 = r1 - r2; s3 = r3 + r4; s4 = r3 - r4; s5 = r5 + r6; s6 = r5 - r6; s7 = r7 + r8; s8 = r7 - r8;
+m1 = s1 + s3; m2 = s2 + s4; m3 = s1 - s3; m4 = s2 - s4; m5 = s5 + s7; m6 = s6 + s8; m7 = s5 - s7; m8 = s6 - s8;
+fbk = 0.353553*(0.86 + 0.09*max(vv, gv*0.5));
+send = clamp(0.32*gv + 0.62*vv + 0.35*jv, 0, 1);
+kq = 1 - exp(-twopi*190/samplerate);                // no bass in the space, so it never piles up
+q1l = q1l + (xl - q1l)*kq; wl = xl - q1l; q2l = q2l + (wl - q2l)*kq; wl = (wl - q2l)*send;
+q1r = q1r + (xr - q1r)*kq; wr = xr - q1r; q2r = q2r + (wr - q2r)*kq; wr = (wr - q2r)*send;
+z1.write(wl + fbk*(m1 + m5)); z2.write(wr + fbk*(m2 + m6));
+z3.write(wl + fbk*(m3 + m7)); z4.write(wr + fbk*(m4 + m8));
+z5.write(fbk*(m1 - m5) - wl); z6.write(fbk*(m2 - m6) - wr);
+z7.write(fbk*(m3 - m7) - wl); z8.write(fbk*(m4 - m8) - wr);
+xl = xl + 0.34*(r1 + r3 - r5 - r7);
+xr = xr + 0.34*(r2 + r4 - r6 - r8);
+
+// soft ceiling: only touches peaks above -0.9 dBFS
+al = abs(xl); ar = abs(xr);
+yl = al < 0.9 ? xl : sign(xl)*(0.9 + 0.1*tanh((al - 0.9)*10));
+yr = ar < 0.9 ? xr : sign(xr)*(0.9 + 0.1*tanh((ar - 0.9)*10));
+out1 = yl*vl*vl;
+out2 = yr*vl*vl;
+out3 = yl;
+out4 = yr;
